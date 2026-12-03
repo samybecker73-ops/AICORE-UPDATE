@@ -1,11 +1,12 @@
 {
   "product": "AICORE",
   "channel": "stable",
-  "latest_version": "0.7.0",
+  "latest_version": "0.7.1",
   "published_at": "2026-12-03T00:00:00Z",
   "release_url": "https://github.com/samybecker73-ops/AICORE-UPDATE",
   "notes": [
-    "Canal de mises à jour initialisé. Les premiers paquets Windows et Linux seront publiés par le workflow AICORE."
+    "Canal de mises à jour AICORE initialisé.",
+    "La première publication de paquets Windows/Linux sera créée par le workflow GitHub Actions."
   ],
   "artifacts": {}
 }
