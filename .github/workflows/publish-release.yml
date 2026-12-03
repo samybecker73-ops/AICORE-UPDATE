@@ -45,13 +45,14 @@ jobs:
             echo "Invalid version: $VERSION"
             exit 1
           fi
-          ARCHIVE="private-source/source-bundle/aicore-source.tar.xz"
-          if [[ ! -f "$ARCHIVE" ]]; then
-            echo "Missing $ARCHIVE. Upload the AICORE source archive to the private repository first."
+          mkdir -p source-bundle build/source build/packages
+          shopt -s nullglob
+          parts=(private-source/source-bundle/part-*.b64)
+          if (( ${#parts[@]} == 0 )); then
+            echo "No AICORE source bundle fragments found."
             exit 1
           fi
-          mkdir -p source-bundle build/source build/packages
-          cp "$ARCHIVE" source-bundle/aicore-source.tar.xz
+          cat "${parts[@]}" | base64 --decode > source-bundle/aicore-source.tar.xz
           xz -t source-bundle/aicore-source.tar.xz
           tar -xJf source-bundle/aicore-source.tar.xz -C build/source
           test -f build/source/go.mod
