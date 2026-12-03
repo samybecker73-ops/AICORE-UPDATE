@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Version à publier, sans préfixe v (ex. 0.7.1)"
+        description: "Version à publier, sans préfixe v (ex. 0.7.2)"
         required: true
         type: string
       source_ref:
@@ -15,7 +15,7 @@ on:
       release_notes:
         description: "Résumé de la version"
         required: true
-        default: "Mise à jour AICORE avec contrôle d'intégrité et installation au redémarrage."
+        default: "Première version distribuée par le canal officiel AICORE, avec contrôle d’intégrité et installation au redémarrage."
         type: string
 
 permissions:
@@ -45,18 +45,18 @@ jobs:
             echo "Invalid version: $VERSION"
             exit 1
           fi
-          mkdir -p source-bundle build/source build/packages
-          shopt -s nullglob
-          parts=(private-source/source-bundle/part-*.b64)
-          if (( ${#parts[@]} == 0 )); then
-            echo "No source bundle fragments found in AICORE/source-bundle."
+          ARCHIVE="private-source/source-bundle/aicore-source.tar.xz"
+          if [[ ! -f "$ARCHIVE" ]]; then
+            echo "Missing $ARCHIVE. Upload the AICORE source archive to the private repository first."
             exit 1
           fi
-          cat "${parts[@]}" | base64 --decode > source-bundle/aicore-source.tar.xz
+          mkdir -p source-bundle build/source build/packages
+          cp "$ARCHIVE" source-bundle/aicore-source.tar.xz
           xz -t source-bundle/aicore-source.tar.xz
           tar -xJf source-bundle/aicore-source.tar.xz -C build/source
           test -f build/source/go.mod
           test -f build/source/cmd/aicore/main.go
+          test -f build/source/data/lexicon-fr.json
           echo "AICORE source bundle reconstructed successfully."
 
       - name: Set up Go
