@@ -45,20 +45,16 @@ jobs:
             echo "Invalid version: $VERSION"
             exit 1
           fi
+          ARCHIVE="private-source/source-bundle/aicore-source.tar.xz"
+          test -f "$ARCHIVE" || { echo "Missing private source archive: $ARCHIVE"; exit 1; }
           mkdir -p source-bundle build/source build/packages
-          shopt -s nullglob
-          parts=(private-source/source-bundle/part-*.b64)
-          if (( ${#parts[@]} == 0 )); then
-            echo "No AICORE source bundle fragments found."
-            exit 1
-          fi
-          cat "${parts[@]}" | base64 --decode > source-bundle/aicore-source.tar.xz
+          cp "$ARCHIVE" source-bundle/aicore-source.tar.xz
           xz -t source-bundle/aicore-source.tar.xz
           tar -xJf source-bundle/aicore-source.tar.xz -C build/source
           test -f build/source/go.mod
           test -f build/source/cmd/aicore/main.go
           test -f build/source/data/lexicon-fr.json
-          echo "AICORE source bundle reconstructed successfully."
+          echo "AICORE source archive reconstructed successfully."
 
       - name: Set up Go
         uses: actions/setup-go@v5
