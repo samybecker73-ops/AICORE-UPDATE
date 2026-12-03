@@ -1,0 +1,138 @@
+name: Publish AICORE update
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version à publier, sans préfixe v (ex. 0.7.1)"
+        required: true
+        type: string
+      source_ref:
+        description: "Branche ou commit du dépôt privé AICORE"
+        required: true
+        default: "main"
+        type: string
+      release_notes:
+        description: "Résumé de la version"
+        required: true
+        default: "Mise à jour AICORE avec contrôle d'intégrité et installation au redémarrage."
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout update repository
+        uses: actions/checkout@v4
+
+      - name: Checkout private AICORE source repository
+        uses: actions/checkout@v4
+        with:
+          repository: samybecker73-ops/AICORE
+          ref: ${{ inputs.source_ref }}
+          token: ${{ secrets.AICORE_SOURCE_TOKEN }}
+          path: private-source
+
+      - name: Validate source bundle and version
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Invalid version: $VERSION"
+            exit 1
+          fi
+          mkdir -p source-bundle build/source build/packages
+          shopt -s nullglob
+          parts=(private-source/source-bundle/part-*.b64)
+          if (( ${#parts[@]} == 0 )); then
+            echo "No source bundle fragments found in AICORE/source-bundle."
+            exit 1
+          fi
+          cat "${parts[@]}" | base64 --decode > source-bundle/aicore-source.tar.xz
+          xz -t source-bundle/aicore-source.tar.xz
+          tar -xJf source-bundle/aicore-source.tar.xz -C build/source
+          test -f build/source/go.mod
+          test -f build/source/cmd/aicore/main.go
+          echo "AICORE source bundle reconstructed successfully."
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: build/source/go.mod
+          cache: false
+
+      - name: Test source
+        working-directory: build/source
+        run: |
+          go test ./...
+          go vet ./...
+
+      - name: Build Windows and Linux
+        env:
+          VERSION: ${{ inputs.version }}
+        working-directory: build/source
+        run: |
+          set -euo pipefail
+          CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags="-s -w -X main.version=$VERSION" -o "../packages/aicore-server-windows-amd64.exe" ./cmd/aicore
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w -X main.version=$VERSION" -o "../packages/aicore-server-linux-amd64" ./cmd/aicore
+          cd ../packages
+          zip -9 -j "AICORE-Windows-V$VERSION.zip" aicore-server-windows-amd64.exe
+          zip -9 -j "AICORE-Linux-V$VERSION.zip" aicore-server-linux-amd64
+
+      - name: Generate latest.json with verified package hashes
+        env:
+          VERSION: ${{ inputs.version }}
+          RELEASE_NOTES: ${{ inputs.release_notes }}
+        run: |
+          python3 - <<'PY'
+          import hashlib, json, os, pathlib, datetime
+          version = os.environ["VERSION"]
+          notes = [line.strip() for line in os.environ["RELEASE_NOTES"].splitlines() if line.strip()]
+          root = pathlib.Path("build/packages")
+          artifacts = {}
+          for platform, filename in [
+              ("windows-amd64", f"AICORE-Windows-V{version}.zip"),
+              ("linux-amd64", f"AICORE-Linux-V{version}.zip"),
+          ]:
+              payload = (root / filename).read_bytes()
+              artifacts[platform] = {
+                  "url": f"https://github.com/samybecker73-ops/AICORE-UPDATE/releases/download/v{version}/{filename}",
+                  "sha256": hashlib.sha256(payload).hexdigest(),
+                  "size": len(payload),
+              }
+          manifest = {
+              "product": "AICORE",
+              "channel": "stable",
+              "latest_version": version,
+              "published_at": datetime.datetime.now(datetime.timezone.utc).isoformat().replace("+00:00", "Z"),
+              "release_url": f"https://github.com/samybecker73-ops/AICORE-UPDATE/releases/tag/v{version}",
+              "notes": notes[:30],
+              "artifacts": artifacts,
+          }
+          pathlib.Path("latest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+          PY
+
+      - name: Publish GitHub release assets
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ inputs.version }}
+          name: AICORE v${{ inputs.version }}
+          body: ${{ inputs.release_notes }}
+          files: |
+            build/packages/AICORE-Windows-V${{ inputs.version }}.zip
+            build/packages/AICORE-Linux-V${{ inputs.version }}.zip
+          fail_on_unmatched_files: true
+          overwrite_files: true
+          make_latest: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Commit latest update manifest
+        uses: stefanzweifel/git-auto-commit-action@v5
+        with:
+          commit_message: "chore(updates): publish AICORE v${{ inputs.version }}"
+          file_pattern: latest.json
